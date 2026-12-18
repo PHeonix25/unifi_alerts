@@ -11,6 +11,7 @@ import pytest
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.unifi_alerts.unifi_auth import CannotConnectError, InvalidAuthError
+from custom_components.unifi_alerts.unifi_client import SystemLogFilterRejectedError
 
 from .conftest import (
     find_calls,
@@ -269,6 +270,59 @@ class TestFetchSystemLogAlarms:
         assert abs(actual_ms - expected_approx_ms) < 5000, (
             f"timestampFrom {actual_ms} deviates too far from expected {expected_approx_ms}"
         )
+
+    @pytest.mark.asyncio
+    async def test_sends_sorted_categories_on_every_page(self, aioclient_mock: AiohttpClientMocker):
+        """A categories filter must be sent, sorted, in every page's body."""
+        client = make_client(aioclient_mock)
+        client._auth._authenticated = True
+        event = {"key": "K", "status": "NEW", "timestamp": 1000}
+        queue_responses(
+            aioclient_mock,
+            "post",
+            system_log_url(),
+            [{"status": 200, "json": self._page_body([event], 3, page=p)} for p in range(3)],
+        )
+        await client.fetch_system_log_alarms(categories=frozenset({"VPN", "INTERNET_AND_WAN"}))
+        calls = find_calls("POST", system_log_url())
+
+        assert len(calls) == 3
+        assert [c.kwargs["json"]["categories"] for c in calls] == [["INTERNET_AND_WAN", "VPN"]] * 3
+        assert [c.kwargs["json"]["pageNumber"] for c in calls] == [0, 1, 2]
+
+    @pytest.mark.parametrize("categories", [None, frozenset()], ids=["none", "empty"])
+    @pytest.mark.asyncio
+    async def test_omits_categories_when_none_or_empty(
+        self, aioclient_mock: AiohttpClientMocker, categories: frozenset[str] | None
+    ):
+        """No filter, or an empty one, must omit the key: the controller reads [] as match-nothing."""
+        client = make_client(aioclient_mock)
+        client._auth._authenticated = True
+        aioclient_mock.post(system_log_url(), status=200, json=self._page_body([], 1, page=0))
+        await client.fetch_system_log_alarms(categories=categories)
+        calls = find_calls("POST", system_log_url())
+
+        assert len(calls) == 1
+        assert "categories" not in calls[0].kwargs["json"]
+
+    @pytest.mark.asyncio
+    async def test_filtered_400_raises_filter_rejected(self, aioclient_mock: AiohttpClientMocker):
+        """HTTP 400 on a filtered fetch must raise SystemLogFilterRejectedError."""
+        client = make_client(aioclient_mock)
+        client._auth._authenticated = True
+        aioclient_mock.post(system_log_url(), status=400)
+        with pytest.raises(SystemLogFilterRejectedError):
+            await client.fetch_system_log_alarms(categories=frozenset({"SECURITY"}))
+
+    @pytest.mark.asyncio
+    async def test_unfiltered_400_stays_cannot_connect(self, aioclient_mock: AiohttpClientMocker):
+        """HTTP 400 without a filter keeps the plain CannotConnectError, not the retryable subclass."""
+        client = make_client(aioclient_mock)
+        client._auth._authenticated = True
+        aioclient_mock.post(system_log_url(), status=400)
+        with pytest.raises(CannotConnectError) as exc_info:
+            await client.fetch_system_log_alarms()
+        assert not isinstance(exc_info.value, SystemLogFilterRejectedError)
 
     @pytest.mark.asyncio
     async def test_401_raises_invalid_auth(self, aioclient_mock: AiohttpClientMocker):

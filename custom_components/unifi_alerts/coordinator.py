@@ -27,13 +27,18 @@ from .const import (
     DOMAIN,
     EXCEPTION_POLL_AUTH_FAILED,
     EXCEPTION_POLL_CANNOT_CONNECT,
+    SYSTEM_LOG_FILTER_ENUMS,
     WEBHOOK_DEDUP_WINDOW_SECONDS,
 )
 from .models import CategoryState, UniFiAlert, UniFiClientConfig, ensure_aware
 from .persistence import WatermarkStore
 from .severity import get_effective_min_severity, meets_minimum
 from .unifi_auth import CannotConnectError, InvalidAuthError
-from .unifi_client import AlarmEndpointUnavailableError, UniFiClient
+from .unifi_client import (
+    AlarmEndpointUnavailableError,
+    SystemLogFilterRejectedError,
+    UniFiClient,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,6 +124,10 @@ class UniFiAlertsCoordinator(DataUpdateCoordinator[dict[str, CategoryState]]):
         self._probe_fail_count: int = 0
         # Set when _probe_fail_count reaches _PROBE_FAIL_LIMIT; cleared on retry window expiry.
         self._probe_backoff_until: datetime | None = None
+        # Set once the controller has rejected the v2 categories filter (HTTP 400)
+        # and an unfiltered retry then succeeded. Polls stay unfiltered until the
+        # entry reloads.
+        self._system_log_filter_rejected: bool = False
 
     # ── DataUpdateCoordinator override ───────────────────────────────────
 
@@ -288,7 +297,7 @@ class UniFiAlertsCoordinator(DataUpdateCoordinator[dict[str, CategoryState]]):
         else:
             since = None
 
-        raw_events = await self._client.fetch_system_log_alarms(self._site, since=since)
+        raw_events = await self._fetch_system_log_events(since)
 
         categorised: dict[str, list[UniFiAlert]] = {}
         for event in raw_events:
@@ -307,6 +316,48 @@ class UniFiAlertsCoordinator(DataUpdateCoordinator[dict[str, CategoryState]]):
             categorised.setdefault(alert.category, []).append(alert)
 
         return categorised
+
+    def _system_log_filter(self) -> frozenset[str] | None:
+        """Return the v2 enum filter for this poll, or None to poll unfiltered.
+
+        Filters only when every enabled category has field-confirmed enums in
+        SYSTEM_LOG_FILTER_ENUMS: an unproven category could have exact keys
+        filed under other enums, and an unfiltered page is cheaper than a
+        silently missed alert.
+        """
+        if self._system_log_filter_rejected:
+            _LOGGER.debug("v2 system-log filter: none (rejected by controller earlier)")
+            return None
+        enabled = [cat for cat, state in self._category_states.items() if state.enabled]
+        if not enabled:
+            _LOGGER.debug("v2 system-log filter: none (no categories enabled)")
+            return None
+        unmapped = [cat for cat in enabled if cat not in SYSTEM_LOG_FILTER_ENUMS]
+        if unmapped:
+            _LOGGER.debug("v2 system-log filter: none (unmapped categories enabled: %s)", unmapped)
+            return None
+        enums = frozenset(enum for cat in enabled for enum in SYSTEM_LOG_FILTER_ENUMS[cat])
+        _LOGGER.debug("v2 system-log filter: %s", sorted(enums))
+        return enums
+
+    async def _fetch_system_log_events(self, since: datetime | None) -> list[dict[str, Any]]:
+        """Fetch v2 events, filtered where safe; retry once unfiltered if the filter is rejected."""
+        categories = self._system_log_filter()
+        try:
+            return await self._client.fetch_system_log_alarms(
+                self._site, since=since, categories=categories
+            )
+        except SystemLogFilterRejectedError:
+            events = await self._client.fetch_system_log_alarms(self._site, since=since)
+        # Only remember the rejection once the unfiltered retry has worked, so a
+        # controller failing every request does not disable filtering for good.
+        self._system_log_filter_rejected = True
+        _LOGGER.warning(
+            "UniFi controller rejected a filtered system-log request (HTTP 400, categories %s); "
+            "polling unfiltered until the integration is reloaded",
+            sorted(categories or ()),
+        )
+        return events
 
     async def _probe_has_system_log(self) -> bool:
         """Determine whether the v2 system-log endpoint is available, with caching and backoff.

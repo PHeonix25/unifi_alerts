@@ -327,6 +327,19 @@ SYSTEM_LOG_CATEGORY_FALLBACK: dict[str, str] = {
     "SOFTWARE_UPDATES": CATEGORY_NETWORK_DEVICE,
 }
 
+# v2 `categories` request filter: which v2 enums can deliver events that
+# classify into each integration category. Exact keys in
+# SYSTEM_LOG_KEY_TO_CATEGORY ignore the event's enum, so a category is listed
+# only where field evidence shows its keys arrive under these enums: the
+# key groups above (Network 10.3.58) and a 30-day scan on Network 11.1.61
+# with no cross-enum classification. The coordinator filters only when every
+# enabled category is listed here; any other selection polls unfiltered (#450).
+SYSTEM_LOG_FILTER_ENUMS: Final[dict[str, frozenset[str]]] = {
+    CATEGORY_SECURITY_THREAT: frozenset({"SECURITY"}),
+    CATEGORY_NETWORK_WAN: frozenset({"INTERNET_AND_WAN", "VPN"}),
+    CATEGORY_NETWORK_DEVICE: frozenset({"UNIFI_DEVICES", "SOFTWARE_UPDATES"}),
+}
+
 # Webhook IDs — one per category, auto-registered by the integration.
 # The optional `suffix` (CONF_WEBHOOK_ID_SUFFIX, generated per-entry by the
 # config flow) prevents two config entries from colliding on the same webhook

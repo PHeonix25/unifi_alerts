@@ -97,9 +97,11 @@ def make_hass_and_client():
     return hass, client
 
 
-def make_full_coordinator(hass: MagicMock, client: MagicMock) -> UniFiAlertsCoordinator:
+def make_full_coordinator(
+    hass: MagicMock, client: MagicMock, enabled: list[str] | None = None
+) -> UniFiAlertsCoordinator:
     config = {
-        CONF_ENABLED_CATEGORIES: ALL_CATEGORIES,
+        CONF_ENABLED_CATEGORIES: enabled if enabled is not None else ALL_CATEGORIES,
         CONF_POLL_INTERVAL: 60,
         CONF_CLEAR_TIMEOUT: 30,
     }

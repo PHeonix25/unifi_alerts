@@ -158,8 +158,10 @@ Classic Network Application do not have this endpoint.
 
 - `timestampFrom` / `timestampTo`: Unix epoch **milliseconds** (not seconds,
   not ISO 8601).
-- `categories`: filter by one or more enum values (see table below). Incorrect
-  names cause HTTP 400; use the exact strings.
+- `categories`: filter by one or more enum values (see table below); several
+  values match any of them. Incorrect names cause HTTP 400, and one bad value
+  fails the whole request; use the exact strings. An empty list matches
+  nothing, so omit the field for no filter.
 - `pageNumber`: zero-based page index.
 - `pageSize`: capped at 100 per page (observed limit).
 
@@ -173,6 +175,33 @@ Response envelope:
   "total_page_count": 8
 }
 ```
+
+### When the integration sends `categories`
+
+The coordinator sends the union of `SYSTEM_LOG_FILTER_ENUMS` (`const.py`) only
+when every enabled category is listed there, and no filter otherwise. Without
+a filter, every event in the window counts against `MAX_SYSTEM_LOG_PAGES`, so
+on a controller with heavy client connect/disconnect traffic the pages can run
+out well short of the lookback window.
+
+A category is listed only with field evidence that its events arrive under
+those enums. Exact keys in `SYSTEM_LOG_KEY_TO_CATEGORY` win over the event's
+enum, so a key filed under another enum would be dropped by the filter. Threat,
+WAN and Device are listed: the key groups were confirmed on Network 10.3.58,
+and a 30-day scan of every enum on Network 11.1.61 found no event classified
+outside its category's fallback enums. Client, Firewall, Honeypot and Power
+are not listed yet. `test_system_log_filter.py` pins the exact keys of each
+listed category, so adding one forces a check of its enum.
+
+If the controller answers HTTP 400 to a filtered request and an unfiltered
+retry in the same poll succeeds, the coordinator logs a warning and polls
+unfiltered until the integration is reloaded; a firmware upgrade alone does
+not re-enable the filter. Under a filter, `unrecognised_keys` in diagnostics
+only sees the events retrieved, so keys in other enums (for example `AUDIT`)
+do not appear.
+
+Retention differs by enum: on one 11.1.61 controller, `CLIENT_DEVICES` reached
+back about a day and a half while other enums reached back 30 days.
 
 ### Category enum values
 
