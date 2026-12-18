@@ -46,13 +46,15 @@ tests/
       test_polling.py             # _async_update_data: v2/legacy dispatch, open_count, already-alerting guard, auth retry
       test_push_dedup.py          # push_alert: apply_alert, webhook dedup window, optimistic open_count increment
       test_system_log_probe.py    # _probe_has_system_log(): cache/backoff state moved out of UniFiClient (#240)
+      test_system_log_filter.py   # v2 categories filter: selection per enabled categories, filtered-400 retry, SYSTEM_LOG_FILTER_ENUMS invariants and reviewed-key inventory
       test_clock_skew.py          # Clear watermark under controller/HA clock skew: past/present/future alerts, mixed UTC offsets (#268, #387)
       test_transport_failover.py  # multi-poll v2/legacy failover: probe backoff, recovery, never falling back to a confirmed-dead legacy endpoint (#387)
     unifi_client/                 # UniFiClient tests (split from monolithic test_unifi_client.py)
       __init__.py
       conftest.py                 # shared client fixtures
       test_legacy.py              # _classify, fetch_alarms probe chain, categorise_alarms, authenticate, close
-      test_v2.py                  # probe_system_log_endpoint (single stateless call, no cache/backoff - #240), fetch_system_log_alarms (pagination, watermark)
+      test_v2.py                  # probe_system_log_endpoint (single stateless call, no cache/backoff - #240), fetch_system_log_alarms (pagination, watermark, categories filter body)
+      test_v2_category_filter.py  # real client + coordinator against a fake controller that applies the filter: coverage gain, filtered-400 recovery, classification inside SECURITY
     test_console_helper.py        # tests scripts/_console.py UTF-8 stdout forcing on Windows
     test_diagnostics.py           # diagnostics platform: redaction, webhook URL exposure, coordinator state
     test_entities.py              # all entity property methods: binary_sensor, sensor, event, button

@@ -29,6 +29,14 @@ from .unifi_auth import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class SystemLogFilterRejectedError(CannotConnectError):
+    """Raised when the controller answers HTTP 400 to a system-log fetch that sent ``categories``.
+
+    One unknown enum value fails the whole request, so the caller can retry
+    without the filter. An unfiltered 400 stays a plain ``CannotConnectError``.
+    """
+
+
 class InvalidSiteError(CannotConnectError):
     """Raised when the site name does not exist on the controller.
 
@@ -410,6 +418,7 @@ class UniFiClient:
         self,
         site: str = "default",
         since: datetime | None = None,
+        categories: frozenset[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch alarms from the v2 system-log/all endpoint with pagination.
 
@@ -417,6 +426,11 @@ class UniFiClient:
         when not specified) and paginates through results up to
         MAX_SYSTEM_LOG_PAGES pages. Returns the raw alarm dicts as-is for the
         caller to parse with UniFiAlert.from_system_log_event().
+
+        A non-empty ``categories`` is sent as the v2 enum filter on every page.
+        ``None`` or empty omits it: the controller treats ``[]`` as "match
+        nothing", not "match everything". A 400 on a filtered request raises
+        SystemLogFilterRejectedError.
 
         Only events with status="NEW" are returned (equivalent to the legacy
         archived=False filter). Events with any other status are skipped.
@@ -432,14 +446,17 @@ class UniFiClient:
 
         url = f"{self._base}{UNIFI_OS_NETWORK_PREFIX}/v2/api/site/{site}/system-log/all"
         results: list[dict[str, Any]] = []
+        category_filter = sorted(categories) if categories else None
 
         for page in range(MAX_SYSTEM_LOG_PAGES):
-            body = {
+            body: dict[str, int | list[str]] = {
                 "timestampFrom": timestamp_from,
                 "timestampTo": timestamp_to,
                 "pageNumber": page,
                 "pageSize": SYSTEM_LOG_PAGE_SIZE,
             }
+            if category_filter is not None:
+                body["categories"] = category_filter
             _LOGGER.debug(
                 "Fetching v2 system-log page %d from %s",
                 page,
@@ -462,6 +479,10 @@ class UniFiClient:
                     if resp.status == 401:
                         raise InvalidAuthError(
                             "API key rejected during system-log fetch (HTTP 401)"
+                        )
+                    if resp.status == 400 and category_filter is not None:
+                        raise SystemLogFilterRejectedError(
+                            "Controller rejected the system-log categories filter (HTTP 400)"
                         )
                     resp.raise_for_status()
                     data = await resp.json()
