@@ -329,10 +329,10 @@ class UniFiAlertsCoordinator(DataUpdateCoordinator[dict[str, CategoryState]]):
             _LOGGER.debug("v2 system-log filter: none (rejected by controller earlier)")
             return None
         enabled = [cat for cat, state in self._category_states.items() if state.enabled]
-        unmapped = [cat for cat in enabled if cat not in SYSTEM_LOG_FILTER_ENUMS]
         if not enabled:
             _LOGGER.debug("v2 system-log filter: none (no categories enabled)")
             return None
+        unmapped = [cat for cat in enabled if cat not in SYSTEM_LOG_FILTER_ENUMS]
         if unmapped:
             _LOGGER.debug("v2 system-log filter: none (unmapped categories enabled: %s)", unmapped)
             return None

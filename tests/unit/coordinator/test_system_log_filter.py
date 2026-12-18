@@ -9,6 +9,7 @@ against a real client in tests/unit/unifi_client/test_v2_category_filter.py.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, call, patch
 
 import pytest
@@ -186,9 +187,11 @@ class TestFilterSelection:
     @pytest.mark.asyncio
     async def test_filter_is_sent_alongside_the_unchanged_watermark(self):
         coord, client = _v2_coordinator([CATEGORY_SECURITY_THREAT])
+        watermark = datetime.now(UTC) - timedelta(hours=2)
+        coord.get_category_state(CATEGORY_SECURITY_THREAT).last_cleared_at = watermark
         await coord._async_update_data()
         client.fetch_system_log_alarms.assert_awaited_once_with(
-            "default", since=None, categories=frozenset({"SECURITY"})
+            "default", since=watermark, categories=frozenset({"SECURITY"})
         )
 
 
@@ -198,6 +201,8 @@ class TestFilterRejection:
     @pytest.mark.asyncio
     async def test_rejected_filter_retries_unfiltered_and_is_remembered(self, caplog):
         coord, client = _v2_coordinator([CATEGORY_SECURITY_THREAT])
+        watermark = datetime.now(UTC) - timedelta(hours=2)
+        coord.get_category_state(CATEGORY_SECURITY_THREAT).last_cleared_at = watermark
         client.fetch_system_log_alarms.side_effect = [SystemLogFilterRejectedError("400"), [], []]
 
         with caplog.at_level(logging.WARNING):
@@ -205,9 +210,9 @@ class TestFilterRejection:
             await coord._async_update_data()
 
         assert client.fetch_system_log_alarms.await_args_list == [
-            call("default", since=None, categories=frozenset({"SECURITY"})),
-            call("default", since=None),
-            call("default", since=None, categories=None),
+            call("default", since=watermark, categories=frozenset({"SECURITY"})),
+            call("default", since=watermark),
+            call("default", since=watermark, categories=None),
         ]
         warnings = [r for r in caplog.records if "rejected a filtered system-log" in r.message]
         assert len(warnings) == 1
