@@ -330,7 +330,10 @@ class UniFiAlertsCoordinator(DataUpdateCoordinator[dict[str, CategoryState]]):
             return None
         enabled = [cat for cat, state in self._category_states.items() if state.enabled]
         unmapped = [cat for cat in enabled if cat not in SYSTEM_LOG_FILTER_ENUMS]
-        if not enabled or unmapped:
+        if not enabled:
+            _LOGGER.debug("v2 system-log filter: none (no categories enabled)")
+            return None
+        if unmapped:
             _LOGGER.debug("v2 system-log filter: none (unmapped categories enabled: %s)", unmapped)
             return None
         enums = frozenset(enum for cat in enabled for enum in SYSTEM_LOG_FILTER_ENUMS[cat])
