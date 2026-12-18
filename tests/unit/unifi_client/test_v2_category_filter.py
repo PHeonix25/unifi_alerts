@@ -215,6 +215,10 @@ class TestFilterRejectedRecovery:
         assert state.last_alert.message == "retried"
         assert coord._system_log_filter_rejected is True
 
+
+class TestDefaultSelectionIsUnfiltered:
+    """The default all-categories selection keeps today's unfiltered request."""
+
     @pytest.mark.asyncio
     async def test_all_categories_enabled_never_sends_a_filter(
         self, aioclient_mock: AiohttpClientMocker
