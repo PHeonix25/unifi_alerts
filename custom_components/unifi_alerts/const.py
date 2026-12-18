@@ -333,7 +333,7 @@ SYSTEM_LOG_CATEGORY_FALLBACK: dict[str, str] = {
 # only where field evidence shows its keys arrive under these enums: the
 # key groups above (Network 10.3.58) and a 30-day scan on Network 11.1.61
 # with no cross-enum classification. The coordinator filters only when every
-# enabled category is listed here; any other selection polls unfiltered.
+# enabled category is listed here; any other selection polls unfiltered (#450).
 SYSTEM_LOG_FILTER_ENUMS: Final[dict[str, frozenset[str]]] = {
     CATEGORY_SECURITY_THREAT: frozenset({"SECURITY"}),
     CATEGORY_NETWORK_WAN: frozenset({"INTERNET_AND_WAN", "VPN"}),

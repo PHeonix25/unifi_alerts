@@ -10,7 +10,7 @@
 ### Fixed
 
 - A controller that is slow to respond no longer fails a poll outright or breaks setup. When a request hit its overall timeout, the resulting `TimeoutError` was not caught: the v2 system-log probe let it escape instead of falling back to the legacy alarm path for that poll, setup and reconfiguration reported an unhandled error instead of "cannot connect", and the best-effort controller-version lookup could block setup. Every controller request now treats a timeout like any other network error. ([#440])
-- Polling the v2 system log with only Threat, WAN or Device categories enabled now asks the controller for just those event types, so client connect and disconnect noise no longer fills the 10-page cap and pushes older open alerts out of the polling window. Any other selection polls as before, and a controller that rejects the filter is polled unfiltered until the integration is reloaded.
+- Polling the v2 system log with only Threat, WAN or Device categories enabled now asks the controller for just those event types, so client connect and disconnect noise no longer fills the 10-page cap and pushes older open alerts out of the polling window. Any other selection polls as before, and a controller that rejects the filter is polled unfiltered until the integration is reloaded. ([#450])
 - A legacy alarm timestamp without a timezone offset no longer stops a category from polling after Clear. The offset-less time was compared against the timezone-aware Clear watermark, raising `TypeError` on every subsequent poll until the integration was reloaded. Such timestamps, and any restored from storage, are now treated as UTC. ([#441])
 
 ### Internal
@@ -450,3 +450,4 @@ Internal critical-review pass. No user-visible changes; the audit findings were 
 [#387]: https://github.com/PHeonix25/unifi_alerts/issues/387
 [#440]: https://github.com/PHeonix25/unifi_alerts/issues/440
 [#441]: https://github.com/PHeonix25/unifi_alerts/issues/441
+[#450]: https://github.com/PHeonix25/unifi_alerts/issues/450
